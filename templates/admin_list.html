@@ -53,6 +53,8 @@
             {% if r.client_message and r.ask_reply %}<br>
               {% if r.client_reply and r.reply_for == r.message_at and r.ask_reply == 'slots' %}
                 <span class="reply-tag yes">Meeting times sent</span>
+              {% elif r.client_reply and r.reply_for == r.message_at and r.ask_reply == 'invites' and r.client_reply != 'NO' %}
+                <span class="reply-tag yes">OK, slots chosen</span>
               {% elif r.client_reply and r.reply_for == r.message_at %}
                 <span class="reply-tag {{ 'yes' if r.client_reply == 'YES' else 'no' }}">Replied {{ r.client_reply }}</span>
               {% else %}<span class="reply-tag wait">Awaiting reply</span>{% endif %}

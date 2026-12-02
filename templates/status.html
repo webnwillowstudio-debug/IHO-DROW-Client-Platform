@@ -78,6 +78,26 @@
         <p class="hint">Pick up to three dates and times. The meeting takes up to 45 minutes.</p>
         <button class="btn gold wide" type="submit">Send my preferred times</button>
       </form>
+      {% elif can_reply and row.ask_reply == 'invites' %}
+      <form class="reply-box" method="post" action="{{ url_for('status_reply') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        {% if reply_error %}<div class="alert" role="alert">{{ reply_error }}</div>{% endif %}
+        {% for g in invites %}
+        {% set n = 'invite' ~ loop.index %}
+        <fieldset class="invite">
+          <legend>{{ g.title }}</legend>
+          {% for o in g.options + [C.INVITE_NONE] %}
+          <label class="invite-opt"><input type="radio" name="{{ n }}" value="{{ o }}" required
+            {% if request.form.get(n) == o %}checked{% endif %}><span>{{ o }}</span></label>
+          {% endfor %}
+        </fieldset>
+        {% endfor %}
+        <div class="reply-btns">
+          <button class="btn gold" type="submit" name="answer" value="ok">OK{% if invites %}, send my slots{% endif %}</button>
+          <button class="btn ghost" type="submit" name="answer" value="no" formnovalidate
+                  onclick="return confirm('Send NO to our team? You can still contact us later.');">No, thank you</button>
+        </div>
+      </form>
       {% elif can_reply %}
       <form class="reply-box" method="post" action="{{ url_for('status_reply') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -93,6 +113,13 @@
         <strong>✓ Your preferred times were sent</strong>
         <span class="pre">{{ row.client_reply }}</span>
         <span>{% if just_replied %}Thank you! {% endif %}We will confirm one of them and send you the Google Meet link.</span>
+        <small>{{ row.reply_at | localtime }}</small>
+      </div>
+      {% elif replied and row.ask_reply == 'invites' and row.client_reply != 'NO' %}
+      <div class="reply-done yes" role="status">
+        <strong>✓ You replied OK</strong>
+        <span class="pre">{{ row.client_reply.split('\n')[1:] | join('\n') }}</span>
+        <span>{% if just_replied %}Thank you! {% endif %}Our team will contact you shortly to confirm.</span>
         <small>{{ row.reply_at | localtime }}</small>
       </div>
       {% elif replied %}

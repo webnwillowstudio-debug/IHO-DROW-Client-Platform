@@ -102,6 +102,7 @@ COLUMNS = [
     ("Reference Files", 30, lambda r, d: j(d.get("reference_files"))),
     # R - Resources
     ("Land in Own Name?", 22, lambda r, d: d.get("land_owner")),
+    ("Site Plan?", 10, lambda r, d: d.get("site_plan")),
     ("Plot Area", 10, lambda r, d: d.get("plot_area")),
     ("Area Unit", 9, lambda r, d: d.get("plot_unit")),
     ("Plot Details & Site Conditions", 45, lambda r, d: d.get("site_conditions")),
@@ -315,6 +316,7 @@ def build_client(row, path):
     sub("1. LAND SPECIFICATIONS")
     area = d.get("plot_area")
     kv("Land in Own Name?", d.get("land_owner"))
+    kv("Has Site Plan?", d.get("site_plan"))
     kv("Plot Area (Cent / Sq.ft)", f"{area} {d.get('plot_unit') or ''}".strip() if area else "")
     kv("Plot Details & Site Conditions", "")
     block(d.get("site_conditions"))

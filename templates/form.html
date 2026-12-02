@@ -185,6 +185,12 @@
         {{ err('land_owner') }}
       </div>
 
+      <div class="field {% if errors.site_plan %}has-error{% endif %}" id="site-plan-field">
+        <label>Do you have a site plan? <i>*</i></label>
+        {{ pills('site_plan', C.SITE_PLAN, required=true) }}
+        {{ err('site_plan') }}
+      </div>
+
       <div class="field {% if errors.plot_area %}has-error{% endif %}">
         <label for="plot_area">Plot area <span class="opt">optional</span></label>
         <div class="joined">

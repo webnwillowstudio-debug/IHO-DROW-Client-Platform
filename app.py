@@ -269,6 +269,7 @@ def validate_form():
         "plot_area": number(f.get("plot_area"), 0, 10_000_000),
         "plot_unit": pick(f.get("plot_unit"), C.AREA_UNITS),
         "land_owner": pick(f.get("land_owner"), C.LAND_OWNERSHIP),
+        "site_plan": pick(f.get("site_plan"), C.SITE_PLAN),
         "site_conditions": clean(f.get("site_conditions"), 3000),
         "budget_currency": pick(f.get("budget_currency"), C.CURRENCIES),
         "budget_amount": number(f.get("budget_amount"), 0, 1e13),
@@ -290,6 +291,8 @@ def validate_form():
         e["arch_style"] = "Please choose a design style (or 'Not sure')."
     if not data["land_owner"]:
         e["land_owner"] = "Please tell us whose name the land is in."
+    if not data["site_plan"]:
+        e["site_plan"] = "Please tell us if you have a site plan."
     if data["plot_area"] == "bad":
         e["plot_area"] = "Please enter the plot area as a number."
     if data["plot_area"] not in (None, "bad") and not data["plot_unit"]:
@@ -388,6 +391,7 @@ def notify_reply(row):
     try:
         msg = EmailMessage()
         slots = row.get("ask_reply") == "slots"
+        slots = slots or "\n" in row["client_reply"]  # "invites": OK + chosen slots
         what = "sent meeting times" if slots else f"replied {row['client_reply']}"
         msg["Subject"] = f"Client {what}: {row['ref']} - {row['client_name']}"
         msg["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", "")
@@ -499,6 +503,8 @@ def render_status(row=None, ref="", error=None, just_replied=False, reply_error=
     return render_template("status.html", ref=ref, row=row, error=error, label=label, note=note,
                            steps=C.STATUSES[:4], C=C, replied=replied, can_reply=can_reply,
                            just_replied=just_replied, reply_error=reply_error,
+                           invites=read_invites(row["client_message"])
+                           if can_reply and row["ask_reply"] == "invites" else [],
                            team_files=(row["data"].get("team_files") or []) if row else [],
                            min_slot=local_now().strftime("%Y-%m-%dT00:00"))
 
@@ -556,6 +562,44 @@ def read_slots():
     return "\n".join(out), None
 
 
+def slot_start(text):
+    """'Friday, 4 December 2026, 3:00 PM - 3:45 PM' -> its start, or None if written another way."""
+    m = re.search(r"(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4})(?:\D+(\d{1,2})[:.](\d{2}) ?([AP]M))?", text, re.I)
+    if not m:
+        return None
+    day, mon, year, hh, mm, ap = m.groups()
+    try:
+        return datetime.strptime(f"{day} {mon} {year} {hh or 11}:{mm or 59} {ap or 'PM'}", "%d %b %Y %I:%M %p")
+    except ValueError:
+        return None
+
+
+def read_invites(message):
+    """The meetings offered in an "invites" message: [{title, options}], without times already past."""
+    groups = []
+    for line in (message or "").splitlines():
+        if m := re.match(r"\W*Invitation \d+\s*:\s*(.+)", line, re.I):
+            groups.append({"title": re.sub(r"\s*\(.*\)\s*$", "", m[1]).strip(), "options": []})
+        elif m := re.match(r"\W*Option \d+\s*:\s*(.+)", line, re.I):
+            if not groups:
+                groups.append({"title": "Meeting", "options": []})
+            start = slot_start(m[1])
+            if not start or start > local_now():
+                groups[-1]["options"].append(m[1].strip())
+    return groups
+
+
+def read_invite_answer(row):
+    """One slot per meeting -> 'OK' + readable lines, or an error."""
+    lines = ["OK"]
+    for i, g in enumerate(read_invites(row["client_message"]), 1):
+        choice = pick(clean(request.form.get(f"invite{i}"), 6000), g["options"] + [C.INVITE_NONE])
+        if not choice:
+            return None, f"Please choose a slot for: {g['title']}."
+        lines.append(f"{g['title']}: {choice}")
+    return "\n".join(lines), None
+
+
 @app.post("/status/reply")
 def status_reply():
     """Client answers the team's message: YES / NO, or their preferred meeting times.
@@ -569,6 +613,10 @@ def status_reply():
     if row.get("ask_reply") and row.get("client_message") and not has_answer(row):
         if row["ask_reply"] == "slots":
             answer, err = read_slots()
+            if err:
+                return render_status(row, row["ref"], reply_error=err), 422
+        elif row["ask_reply"] == "invites" and request.form.get("answer") != "no":
+            answer, err = read_invite_answer(row)
             if err:
                 return render_status(row, row["ref"], reply_error=err), 422
         else:

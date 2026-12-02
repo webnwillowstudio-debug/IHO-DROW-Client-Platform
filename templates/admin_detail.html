@@ -106,6 +106,7 @@
         <h3 class="sub">1. Land specifications</h3>
         <dl>
           {{ row('Land in client\'s own name?', d.land_owner) }}
+          {{ row('Has a site plan?', d.site_plan) }}
           {{ row('Plot area',(d.plot_area|string ~ ' ' ~ (d.plot_unit or '')) if d.plot_area is not none else '') }}
           <div class="kv"><dt>Plot details &amp; site conditions</dt><dd class="pre">{{ d.site_conditions | linkify if d.site_conditions else '-' }}</dd></div>
         </dl>
@@ -133,6 +134,12 @@
             <span class="pre">{{ r.client_reply }}</span>
             <span>{{ r.reply_at | localtime }}, on the status page. Confirm one and send the Meet link.</span>
           </div>
+        {% elif r.client_message and r.ask_reply == 'invites' and replied and r.client_reply != 'NO' %}
+          <div class="reply-flag yes">
+            <strong>✓ Client replied OK</strong>
+            <span class="pre">{{ r.client_reply.split('\n')[1:] | join('\n') }}</span>
+            <span>{{ r.reply_at | localtime }}, on the status page. Contact the client to confirm.</span>
+          </div>
         {% elif r.client_message and r.ask_reply and replied %}
           <div class="reply-flag {{ 'yes' if r.client_reply == 'YES' else 'no' }}">
             <strong>{% if r.client_reply == 'YES' %}✓ Client replied YES{% else %}Client replied NO{% endif %}</strong>
@@ -154,6 +161,7 @@
         <select id="ask_reply" name="ask_reply">
           {% for k, label in C.REPLY_KINDS.items() %}<option value="{{ k }}" {% if (r.ask_reply or '') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
+        <p class="hint" id="invites-hint" {% if r.ask_reply != 'invites' %}hidden{% endif %}>The client picks from the <b>Option 1: date, time</b> lines under each <b>Invitation</b> in the message. Change the dates there, written like <b>Friday, 4 December 2026, 3:00 PM - 3:45 PM</b>. Times already past are not offered.</p>
         <p class="hint">Client checks it at <b>{{ url_for('status', _external=True) }}</b> with <b>{{ r.ref }}</b> + last 4 digits of their phone.{% if r.message_at %} Message last changed {{ r.message_at | localtime }}.{% endif %}</p>
       </div>
       <div class="field">
@@ -183,12 +191,15 @@
   var t = document.getElementById('msg-template'), box = document.getElementById('client_message');
   var templates = {{ C.MESSAGE_TEMPLATES | tojson }};
   var clientName = {{ d.client_name | tojson }};
+  var ask = document.getElementById('ask_reply');
+  function hint() { document.getElementById('invites-hint').hidden = ask.value !== 'invites'; }
+  ask.addEventListener('change', hint);
   t.addEventListener('change', function () {
     var tpl = templates[+t.value];
     if (t.value === '' || !tpl) return;
     if (!box.value.trim() || confirm('Replace the current message with this template?')) {
       box.value = tpl[1].split("[Client's Name]").join(clientName); box.focus();
-      document.getElementById('ask_reply').value = tpl[2] || '';
+      ask.value = tpl[2] || ''; hint();
     }
     t.value = '';
   });
