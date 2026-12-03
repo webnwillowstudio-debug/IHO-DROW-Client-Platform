@@ -500,11 +500,12 @@ def render_status(row=None, ref="", error=None, just_replied=False, reply_error=
     label, note = C.CLIENT_STATUS.get(row["status"], (row["status"], "")) if row else ("", "")
     replied = bool(row and has_answer(row))
     can_reply = bool(row and row.get("ask_reply") and row.get("client_message") and not replied)
+    intro, invites = (read_invites(row["client_message"])
+                      if can_reply and row["ask_reply"] == "invites" else ("", []))
     return render_template("status.html", ref=ref, row=row, error=error, label=label, note=note,
                            steps=C.STATUSES[:4], C=C, replied=replied, can_reply=can_reply,
                            just_replied=just_replied, reply_error=reply_error,
-                           invites=read_invites(row["client_message"])
-                           if can_reply and row["ask_reply"] == "invites" else [],
+                           invite_intro=intro, invites=invites,
                            team_files=(row["data"].get("team_files") or []) if row else [],
                            min_slot=local_now().strftime("%Y-%m-%dT00:00"))
 
@@ -575,24 +576,39 @@ def slot_start(text):
 
 
 def read_invites(message):
-    """The meetings offered in an "invites" message: [{title, options}], without times already past."""
-    groups = []
+    """Split an "invites" message into the steps the client goes through:
+    (intro, [{title, heading, before, options, after}]). Times already past are left out."""
+    intro, groups = [], []
     for line in (message or "").splitlines():
         if m := re.match(r"\W*Invitation \d+\s*:\s*(.+)", line, re.I):
-            groups.append({"title": re.sub(r"\s*\(.*\)\s*$", "", m[1]).strip(), "options": []})
+            groups.append({"title": re.sub(r"\s*\(.*\)\s*$", "", m[1]).strip(), "heading": line.strip(),
+                           "before": [], "options": [], "after": [], "seen": False})
         elif m := re.match(r"\W*Option \d+\s*:\s*(.+)", line, re.I):
             if not groups:
-                groups.append({"title": "Meeting", "options": []})
+                groups.append({"title": "Meeting", "heading": "", "before": [], "options": [], "after": []})
+            groups[-1]["seen"] = True  # text from here on belongs below the choices
             start = slot_start(m[1])
             if not start or start > local_now():
                 groups[-1]["options"].append(m[1].strip())
-    return groups
+        elif groups:
+            groups[-1]["after" if groups[-1]["seen"] else "before"].append(line)
+        else:
+            intro.append(line)
+    for g in groups:
+        g["before"], g["after"] = "\n".join(g["before"]).strip(), "\n".join(g["after"]).strip()
+    intro = "\n".join(intro).strip()
+    # "But if you feel it, two invitations are waiting for you:" leads into the first
+    # meeting, so it is shown there, after the client chose to proceed
+    head, _, last = intro.rpartition("\n\n")
+    if groups and head and last.endswith(":"):
+        intro, groups[0]["lead"] = head.strip(), last
+    return intro, groups
 
 
 def read_invite_answer(row):
     """One slot per meeting -> 'OK' + readable lines, or an error."""
     lines = ["OK"]
-    for i, g in enumerate(read_invites(row["client_message"]), 1):
+    for i, g in enumerate(read_invites(row["client_message"])[1], 1):
         choice = pick(clean(request.form.get(f"invite{i}"), 6000), g["options"] + [C.INVITE_NONE])
         if not choice:
             return None, f"Please choose a slot for: {g['title']}."

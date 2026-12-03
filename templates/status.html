@@ -61,7 +61,7 @@
     <h3 class="msg-head">Message from our technical team</h3>
     {% if row.client_message %}
       {% if row.message_at %}<p class="msg-date">{{ row.message_at | localtime }}</p>{% endif %}
-      <div class="msg-body">{{ row.client_message }}</div>
+      {% if not invites %}<div class="msg-body">{{ row.client_message }}</div>{% endif %}
 
       {% if can_reply and row.ask_reply == 'slots' %}
       <form class="reply-box" method="post" action="{{ url_for('status_reply') }}" id="slots-form">
@@ -79,24 +79,39 @@
         <button class="btn gold wide" type="submit">Send my preferred times</button>
       </form>
       {% elif can_reply and row.ask_reply == 'invites' %}
-      <form class="reply-box" method="post" action="{{ url_for('status_reply') }}">
+      {# One step at a time (script below): proceed / no thanks, then one step per meeting. Sent once, at the end. #}
+      <form id="invites-form" method="post" action="{{ url_for('status_reply') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         {% if reply_error %}<div class="alert" role="alert">{{ reply_error }}</div>{% endif %}
+        <div class="invite-step">
+          {% if invites %}<div class="msg-body">{{ invite_intro }}</div>{% endif %}
+          <div class="reply-btns">
+            {% if invites %}<button class="btn gold" type="button" data-go="1" hidden>Proceed</button>
+            {% else %}<button class="btn gold" type="submit" name="answer" value="ok">OK</button>{% endif %}
+            <button class="btn ghost" type="submit" name="answer" value="no" formnovalidate
+                    onclick="return confirm('Send NO to our team? You can still contact us later.');">No, thank you</button>
+          </div>
+        </div>
         {% for g in invites %}
         {% set n = 'invite' ~ loop.index %}
-        <fieldset class="invite">
-          <legend>{{ g.title }}</legend>
-          {% for o in g.options + [C.INVITE_NONE] %}
-          <label class="invite-opt"><input type="radio" name="{{ n }}" value="{{ o }}" required
-            {% if request.form.get(n) == o %}checked{% endif %}><span>{{ o }}</span></label>
-          {% endfor %}
-        </fieldset>
-        {% endfor %}
-        <div class="reply-btns">
-          <button class="btn gold" type="submit" name="answer" value="ok">OK{% if invites %}, send my slots{% endif %}</button>
-          <button class="btn ghost" type="submit" name="answer" value="no" formnovalidate
-                  onclick="return confirm('Send NO to our team? You can still contact us later.');">No, thank you</button>
+        <div class="invite-step">
+          {% if g.lead %}<div class="msg-body">{{ g.lead }}</div>{% endif %}
+          <h4 class="invite-head" tabindex="-1">{{ g.heading or g.title }}</h4>
+          <div class="msg-body">{{ g.before }}</div>
+          <fieldset class="invite" aria-label="{{ g.title }}">
+            {% for o in g.options + [C.INVITE_NONE] %}
+            <label class="invite-opt"><input type="radio" name="{{ n }}" value="{{ o }}" required
+              {% if request.form.get(n) == o %}checked{% endif %}><span>{{ o }}</span></label>
+            {% endfor %}
+          </fieldset>
+          {% if g.after %}<div class="msg-body">{{ g.after }}</div>{% endif %}
+          <div class="reply-btns">
+            {% if loop.last %}<button class="btn gold" type="submit" name="answer" value="ok">OK, send my slots</button>
+            {% else %}<button class="btn gold" type="button" data-go="1" hidden>Proceed</button>{% endif %}
+            <button class="btn ghost" type="button" data-go="-1" hidden>Back</button>
+          </div>
         </div>
+        {% endfor %}
       </form>
       {% elif can_reply %}
       <form class="reply-box" method="post" action="{{ url_for('status_reply') }}">
@@ -166,6 +181,35 @@
 
 {% block scripts %}
 <script>
+(function () {
+  var f = document.getElementById('invites-form');
+  if (!f) return;
+  var steps = Array.prototype.slice.call(f.querySelectorAll('.invite-step')), at = 0;
+  if (steps.length < 2) return;
+  function chosen(s) { return !s.querySelector('input[type=radio]') || s.querySelector('input:checked'); }
+  function show(i) {
+    at = i;
+    steps.forEach(function (s, k) { s.hidden = k !== i; });
+  }
+  f.querySelectorAll('[data-go]').forEach(function (b) {
+    b.hidden = false;
+    b.addEventListener('click', function () {
+      var d = +b.getAttribute('data-go');
+      if (d > 0 && !chosen(steps[at])) { steps[at].querySelector('input[type=radio]').reportValidity(); return; }
+      show(at + d);
+      f.parentNode.scrollIntoView({ block: 'start' });
+      var h = steps[at].querySelector('.invite-head');
+      if (h) h.focus({ preventScroll: true });
+    });
+  });
+  // Enter on a slot would press the form's first submit button, which is "No, thank you"
+  f.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.type === 'radio') e.preventDefault();
+  });
+  // after an error from the server, open the meeting that still needs a slot
+  var missing = steps.findIndex(function (s) { return !chosen(s); });
+  show(f.querySelector('.alert') ? (missing > 0 ? missing : steps.length - 1) : 0);
+})();
 (function () {
   var f = document.getElementById('slots-form');
   if (!f) return;
